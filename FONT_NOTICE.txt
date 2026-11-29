@@ -1,0 +1,11 @@
+OpenSCD BIOS の内蔵フォントについて
+
+内蔵フォント（src/font/font16.bin, font12.bin, ascii8x16.bin）は
+東雲フォント 0.9.11（/efont/ プロジェクト, Yasuyuki Furukawa ほか）の
+shnmk16, shnmk12, shnm8x16r から tools/mkfont.py で生成したものです。
+
+  配布元  : http://openlab.ring.gr.jp/efont/shinonome/
+  ライセンス: Public Domain（作者が権利を行使しないと宣言。改造・変換・
+              組込み・再配布は自由、無保証）
+
+純正システムカードのフォントデータは使用していません。

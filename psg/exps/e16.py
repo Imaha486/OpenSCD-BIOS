@@ -1,0 +1,6 @@
+# timer driven mode : tempo and note timing
+ON=0
+def m(t): return [0xF8,0,0xD0,0,0xDC,31,0xDD,0xFF,0xE5,0,0xE6,0,0xD4,0xDB,t]+[0x10,10,0x20,10]*3
+SOUNDS=[(0x01,[m(60)+m(120)[13:]+m(35)[13:]+m(255)[13:]+[0xFF]])]
+ACTIONS=[(30,11,0,0)]
+FRAMES=400

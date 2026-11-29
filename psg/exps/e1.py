@@ -1,0 +1,7 @@
+# basic: one main sound on channel 1, direct length mode, a scale in octave 4, then end
+seq=[0xF8,0x00, 0xD0,0x00, 0xDC,31, 0xDD,0xFF, 0xE5,0, 0xE6,0, 0xD4]
+for n in range(1,13): seq+=[n<<4,10]
+seq+=[0x00,10, 0x10,30, 0xFF]
+SOUNDS=[(0x01,[seq])]
+ACTIONS=[(30,11,0,0)]
+FRAMES=300
