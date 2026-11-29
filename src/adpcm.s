@@ -6,13 +6,21 @@ ad_reset:
         lda     #$80
         sta     AD_CTRL
         stz     AD_CTRL
-        stz     AD_DMA
         stz     AD_RATE
         lda     #$0C
         trb     CD_CTRL                 ; no ADPCM interrupts
         stz     adp_mode
-        stz     cp_st
+        lda     cp_st                   ; AD_CPLAY : a block that is on its way from the
+        cmp     #2                      ; drive is still taken (the drive would stay busy
+        bne     :+                      ; otherwise); programs wait for cp_n to become 0
+        inc     cp_st
         rts
+:       cmp     #3
+        beq     :+
+        stz     AD_DMA
+        stz     cp_st
+        stz     cp_n
+:       rts
 
 ; A = low, X = high.  The register sequences follow the hardware protocol.
 adp_setwr:
@@ -485,12 +493,14 @@ cp_done:
         ora     cp_left+1
         ora     cp_left+2
         beq     @off
+        stz     cp_n                    ; (no block on its way)
         lda     #1
         sta     cp_st
         lda     #$04
         tsb     CD_CTRL
         rts
 @off:   stz     cp_st
+        stz     cp_n
         rts
 
 ; called once per frame : the things the two interrupts above may have missed
@@ -506,7 +516,8 @@ cp_poll:
         lda     CD_STAT
         and     #$F8
         cmp     #PH_STATUS
-        beq     cp_done
+        bne     @rts
+        jmp     cp_done
 @rts:   rts
 
 ad_stop:

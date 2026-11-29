@@ -18,6 +18,8 @@ for tag, port in pairs(mach.ioport.ports) do
 end
 if os.getenv("T_LISTPORTS") then for n,_ in pairs(fields) do print("FIELD", n) end end
 local held = {}
+local mspec, mx, my = nil, 0, 0
+if os.getenv("T_MOUSE") then mspec = {} for v in string.gmatch(os.getenv("T_MOUSE"), "[^,]+") do mspec[#mspec + 1] = tonumber(v) end end
 local scsilog
 if logscsi then
   scsilog = io.open(out .. ".scsi", "w")
@@ -165,6 +167,26 @@ if os.getenv("T_VRAM") then
   vtap2 = mem:install_write_tap(0x1fe000, 0x1fe003, "vdc", vdcw)
   if cpu.spaces["io"] then vtap3 = cpu.spaces["io"]:install_write_tap(0, 3, "vdcio", vdcw) end
 end
+if os.getenv("T_RASTER") then
+  -- where on the screen the program (not the BIOS) writes the scroll registers
+  local rl = io.open(out .. ".ras", "w")
+  local r0 = tonumber(os.getenv("T_RASTER")) or 0
+  local scr = manager.machine.screens[":screen"]
+  local rar = 0
+  local function rw(off, data, mask)
+    local a = off & 3
+    if a == 0 then rar = data & 31 return end
+    local pc = cpu.state["PC"].value
+    if f >= r0 and pc < 0xE000 and (rar == 7 or rar == 8) and a == 2 then
+      local t = manager.machine.time:as_double()
+      if rasf ~= f then rasf = f rast0 = t end      -- time of the first such write of the frame
+      rl:write(string.format("%d %d %.4f %04X %02X\n", f, rar, t * 15734.26, pc, data & 0xff))
+    end
+  end
+  rtap1 = mem:install_write_tap(0x1fe000, 0x1fe003, "rasm", rw)
+  if cpu.spaces["io"] then rtap2 = cpu.spaces["io"]:install_write_tap(0, 3, "rasio", rw) end
+  rasflush = function() rl:close() end
+end
 if os.getenv("T_TMRLOG") then
   local tl = io.open(out .. ".tmr", "w")
   tmtap = mem:install_write_tap(0x1fec00, 0x1fec01, "tmrw", function(off, data, mask)
@@ -222,6 +244,13 @@ emu.register_frame_done(function()
   for n, t in pairs(held) do
     if f >= t then fields[n]:set_value(0); held[n] = nil end
   end
+  if mspec then                         -- T_MOUSE=first,last,dx,dy : move the mouse every frame
+    if f >= mspec[1] and f <= mspec[2] then
+      mx = (mx + mspec[3]) & 0xff; my = (my + mspec[4]) & 0xff
+      if fields["Mouse X"] then fields["Mouse X"]:set_value(mx) end
+      if fields["Mouse Y"] then fields["Mouse Y"]:set_value(my) end
+    end
+  end
   local b = sched[f]
   if b then
     for one in string.gmatch(b, "[^+]+") do
@@ -272,6 +301,7 @@ emu.register_frame_done(function()
     st:close()
     if busflush then busflush() end
     if tmflush then tmflush() end
+    if rasflush then rasflush() end
     if r8flush then r8flush() end
     if scsilog then scsilog:close() end
     mach:exit()

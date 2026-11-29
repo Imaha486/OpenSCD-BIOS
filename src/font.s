@@ -66,12 +66,24 @@ ex_getfnt:
         inc     math_t+1
 :       dex
         bne     :--
-@idx:   php
-        sei
-        lda     zl0
+@idx:   lda     zl0
         pha
         lda     zh0
         pha
+        ; The font banks get mapped below.  Interrupts stay enabled meanwhile (a
+        ; glyph takes several scan lines, raster interrupts cannot wait that long);
+        ; the VDC interrupt gives the program's hooks the program's banks back
+        ; while bios_remap is set (irq1_tick).
+        php
+        sei
+        lda     bios_remap
+        tax
+        bne     :+
+        jsr     gm_record
+:       ora     #1
+        sta     bios_remap
+        plp
+        phx                             ; previous value
         ; The font banks are mapped where the destination is not:
         ; buffer below $A000 -> window at $A000 (MPR5/6), else $6000 (MPR3/4)
         ldx     #5
@@ -210,17 +222,21 @@ ex_getfnt:
         iny
         cpy     #32
         bcc     :-
-@out:   ldx     math_t+6
+@out:   ply                             ; bios_remap as it was
+        ldx     math_t+6
+        php
+        sei
         lda     mpr_sav
         jsr     mpr_set
         inx
         lda     mpr_sav+1
         jsr     mpr_set
+        sty     bios_remap
+        plp
         pla
         sta     zh0
         pla
         sta     zl0
-        plp
         lda     #0
         rts
 

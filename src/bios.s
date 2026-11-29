@@ -4,8 +4,8 @@
 ; Bank 0 ($E000-$FFFF): jump table, interrupt handlers and all API functions
 ; that must work with any user memory mapping.
 ;
-; No code or data was copied from the original System Card.
-; See README_ja.md for the sources and the method that were used.
+; This file was written from public documentation only.  No code or data
+; of the original System Card is contained in it.
 ; ===========================================================================
 
 .setcpu "huc6280"
@@ -125,6 +125,7 @@ reset:
         tam     #$01
         stz     TMR_CNT
         stz     TMR_CTL
+        stz     bios_remap
         lda     #$07
         sta     IRQ_MASK
         sta     IRQ_STAT
@@ -382,11 +383,13 @@ timer:  bbr2    irq_vec, :+
         jmp     (timer_hook)
 :       pha
         sta     IRQ_STAT                ; acknowledge
+        cli                             ; raster interrupts must not wait for us
         lda     main_sw
-        bne     :+                      ; 0 = PSG driver runs from the timer
+        bne     @out                    ; 0 = PSG driver runs from the timer
         lda     psg_tflag               ; nothing playing and no new tempo : the
         bit     #$40                    ; driver has nothing to do (this interrupt
         bne     @drv                    ; can come 7000 times a second)
+        and     #$81
         cmp     #$81
         beq     @drv
         phx                             ; (same cost as the original card, programs
@@ -394,13 +397,46 @@ timer:  bbr2    irq_vec, :+
         phx
         plx
         nop
-        bra     :+
-@drv:   phx
+@out:   pla
+        rti
+; A tick runs with interrupts enabled, so that raster interrupts are not held
+; up.  A timer interrupt that arrives meanwhile is kept pending (one, as the
+; hardware would) and the tick runs again when this one is done.
+; (bit 5 of the flag = tick running, bit 3 = one pending.  The flags of TSB /
+; TRB are not used : emulators do not agree on them.)
+@drv:   sei
+        lda     psg_tflag
+        bit     #$20
+        bne     @pend
+        ora     #$20
+        sta     psg_tflag
+        lda     bios_remap              ; (for irq1_tick)
+        bne     :+
+        jsr     gm_record
+:       ora     #2
+        sta     bios_remap
+        phx
         phy
+@again: cli
         jsr     psg_driver
+        sei
+        lda     psg_tflag
+        bit     #$08
+        beq     @fin
+        and     #$F7
+        sta     psg_tflag
+        bra     @again
+@fin:   and     #$DF
+        sta     psg_tflag
+        lda     #2
+        trb     bios_remap
         ply
         plx
-:       pla
+        pla
+        rti
+@pend:  ora     #$08
+        sta     psg_tflag
+        pla
         rti
 
 nmi:    bbr3    irq_vec, :+
@@ -411,6 +447,8 @@ irq1:   bbs1    irq_vec, @user
         pha
         phx
         phy
+        lda     bios_remap              ; the BIOS has its own banks mapped : see
+        bne     @tick                   ; irq1_tick
         lda     a:VDC_AR
         sta     vdc_sr
         and     #$20
@@ -427,7 +465,7 @@ irq1:   bbs1    irq_vec, @user
         sty     a:VDC_DH
         bbs5    irq_vec, @vuser
         clx
-        jsr     @scroll
+        jsr     irq1_scroll
         jsr     ex_colorcmd
         inc     rndseed
         lda     main_sw
@@ -441,7 +479,7 @@ irq1:   bbs1    irq_vec, @user
 @line:  bbr2    vdc_sr, @exit
         bbs7    irq_vec, @huser
         ldx     #2
-        jsr     @scroll
+        jsr     irq1_scroll
 @huser: bbr6    irq_vec, @exit
         jsr     @jh
 @exit:  lda     vdc_reg
@@ -450,11 +488,12 @@ irq1:   bbs1    irq_vec, @user
         plx
         pla
         rti
+@tick:  jmp     irq1_tick
 @user:  jmp     (irq1_hook)
 @jv:    jmp     (vsync_hook)
 @jh:    jmp     (hsync_hook)
 ; scroll registers from bg_x1/bg_y1 (X = 0) or bg_x2/bg_y2 (X = 2)
-@scroll:
+irq1_scroll:
         st0     #7
         lda     bg_x1,x
         ldy     bg_x1+1,x
@@ -1366,6 +1405,90 @@ cd_seek:
 .include "cd.s"
 .include "adpcm.s"
 .include "bram.s"
+
+
+; ---------------------------------------------------------------------------
+; VDC interrupt while the BIOS has its own banks mapped with interrupts enabled
+; (PSG tick, EX_GETFNT) : the program's hooks must see the program's banks.
+; ---------------------------------------------------------------------------
+irq1_tick:
+        tma     #$08
+        pha
+        tma     #$10
+        pha
+        tma     #$20
+        pha
+        tma     #$40
+        pha
+        lda     gm_sav
+        tam     #$08
+        lda     gm_sav+1
+        tam     #$10
+        lda     gm_sav+2
+        tam     #$20
+        lda     gm_sav+3
+        tam     #$40
+        lda     a:VDC_AR
+        sta     vdc_sr
+        and     #$20
+        beq     @line2
+        ; ---- vertical blank ----
+        inc     irq_cnt
+        lda     cp_st
+        beq     :+
+        jsr     cp_poll
+:       st0     #5                      ; control register from its shadow
+        ldx     vdc_crl
+        ldy     vdc_crh
+        stx     a:VDC_DL
+        sty     a:VDC_DH
+        bbs5    irq_vec, @vuser2
+        clx
+        jsr     irq1_scroll
+        jsr     ex_colorcmd
+        inc     rndseed
+        lda     main_sw
+        dec     a
+        bne     :+
+        jsr     psg_driver
+:       jsr     ex_joysns
+@vuser2: bbr4    irq_vec, @line2
+        jsr     @jv2
+        ; ---- raster compare ----
+@line2:  bbr2    vdc_sr, @exit2
+        bbs7    irq_vec, @huser2
+        ldx     #2
+        jsr     irq1_scroll
+@huser2: bbr6    irq_vec, @exit2
+        jsr     @jh2
+@exit2: pla
+        tam     #$40
+        pla
+        tam     #$20
+        pla
+        tam     #$10
+        pla
+        tam     #$08
+        lda     vdc_reg
+        sta     a:VDC_AR
+        ply
+        plx
+        pla
+        rti
+@jv2:   jmp     (vsync_hook)
+@jh2:   jmp     (hsync_hook)
+gm_record:
+        pha
+        tma     #$08
+        sta     gm_sav
+        tma     #$10
+        sta     gm_sav+1
+        tma     #$20
+        sta     gm_sav+2
+        tma     #$40
+        sta     gm_sav+3
+        pla
+        rts
 
 .segment "MAXMAP"
 max_mapping:

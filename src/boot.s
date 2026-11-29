@@ -298,7 +298,7 @@ idstr:  .byte   "PC Engine CD-ROM SYSTEM"
 
 msgtbl: .word   m_title, m_sub, m_run, m_load, m_nodsc, m_nodat
 ;                 0123456789012345678901234567890 1
-m_title:.byte   4,  "     OpenSCD  BIOS  v0.9        ",0
+m_title:.byte   4,  "     OpenSCD  BIOS  v0.11       ",0
 m_sub:  .byte   8,  " Super System Card compatible   ",0
 m_run:  .byte   16, "      Press RUN to start        ",0
 m_load: .byte   16, "          Loading ...           ",0

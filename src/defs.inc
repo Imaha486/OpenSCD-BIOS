@@ -163,8 +163,12 @@ cp_left     = $229D      ; 3 (L,M,H) : records AD_CPLAY still has to load
 cp_lba      = $22A0      ; 3 (H,M,L) : where they start
 cp_st       = $22A3      ; 0 off, 1 waiting for the buffer to run half empty, 2 loading,
                          ; 3 loading the last block, 4 wants to load but the drive was busy
+gm_sav      = $2616      ; 4 : the program's banks at $6000-$DFFF while bios_remap is set
+bios_remap  = $261A      ; the BIOS has its own banks mapped with interrupts enabled :
+                         ; bit 0 EX_GETFNT, bit 1 PSG tick
 psg_tflag   = $2615      ; PSG driver : bit 6 = a track may be active, $81 = new timer period
-cp_n        = $22A4      ; records of the block that is being loaded
+cp_n        = $22A4      ; records of the block that is being loaded, 0 = none (programs
+                         ; look at this address before they use the drive themselves)
 adp_size    = $22A6
 adp_addr    = $22A8
 adp_rate    = $22AA

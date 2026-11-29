@@ -38,6 +38,8 @@ p_fdfr    = $22E4
 s_fdsp    = $22EE                       ; the same three for the sub tracks
 s_fdlv    = $22EF
 s_fdfr    = $2614
+GM_SAV    = $2616                       ; (BIOS variables, see defs.inc)
+BIOS_REMAP = $261A
 p_tflag   = $2615                       ; the timer period has to be written
 p_sv4     = $22E5
 p_sv5     = $22E6
@@ -251,20 +253,24 @@ f_tempo:lda     _al
         bcs     :+
         lda     #35
 :       sta     p_tempo
-        lda     #1
-        tsb     p_tflag
+        lda     #$11                    ; (bit 4 : a tempo has been given, the fixed
+        tsb     p_tflag                 ; rates of systems 3-5 no longer apply)
         lda     p_tempo
         rts
 
 ; timer reload for the current system number / tempo.
 ; Systems 0-2 : one tick every 4395 / tempo timer counts (measured : tempo 60
-; gives 94.5 ticks per second).  Systems 3-5 : fixed 1/120, 1/240, 1/300 s.
+; gives 94.5 ticks per second).  Systems 3-5 : fixed 1/120, 1/240, 1/300 s
+; until a tempo is given (PSG_TEMPO or the tempo command), then as above.
 timer_set:
         ldx     p_sys
         cpx     #6
         bcs     @var
         cpx     #3
         bcc     @var
+        lda     p_tflag
+        bit     #$10
+        bne     @var
         lda     @rate - 3,x
         sta     $0C00
         rts
@@ -297,8 +303,30 @@ timer_set:
 @rate:  .byte   57,28,22
 
 ; ---- PSG_PLAY : _al = sound number -----------------------------------------
+; Starting a sound takes more than a scan line, so interrupts stay enabled :
+; ticks are held off with time_sw, and the VDC interrupt gives the program its
+; banks back while bit 2 of bios_remap is set (see irq1_tick in bios.s).
 f_play: php
         sei
+        ldx     time_sw
+        ldy     BIOS_REMAP
+        bne     :+
+        tma     #$08
+        sta     GM_SAV
+        tma     #$10
+        sta     GM_SAV + 1
+        tma     #$20
+        sta     GM_SAV + 2
+        tma     #$40
+        sta     GM_SAV + 3
+:       tya
+        ora     #4
+        sta     BIOS_REMAP
+        lda     #1
+        sta     time_sw
+        plp
+        phx
+        phy
         tma     #$10
         pha
         tma     #$20
@@ -373,7 +401,10 @@ f_play: php
         tam     #$20
         pla
         tam     #$10
-        plp
+        ply
+        plx
+        sty     BIOS_REMAP
+        stx     time_sw
         lda     #1
         rts
 @sub:   .byte   $40,$20,$10,$08,$04,$02 ; where bit 7 of the switch is after x+1 shifts
@@ -1241,8 +1272,8 @@ c_tempo:ARG
         bcs     :+
         lda     #35
 :       sta     p_tempo
-        lda     #1
-        tsb     p_tflag
+        lda     #$11                    ; (bit 4 : a tempo has been given, the fixed
+        tsb     p_tflag                 ; rates of systems 3-5 no longer apply)
         clc
         rts
 c_vol:  ARG
